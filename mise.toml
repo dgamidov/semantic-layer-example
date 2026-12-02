@@ -1,0 +1,42 @@
+[tools]
+java = "temurin-21.0.13.1+2.0.LTS"
+lean4 = "4.36.0"
+python = "3.14.10"
+
+[env]
+SPARK_LOCAL_IP = "127.0.0.1"
+
+[tasks.setup]
+description = "Install the pinned PySpark packages"
+run = """
+python -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+"""
+
+[tasks.generate]
+description = "Write deterministic synthetic product event logs"
+run = "python scripts/events.py"
+
+[tasks.generate-sql]
+description = "Regenerate the Spark SQL from the Lean contract"
+run = "lake exe finance generate-sql"
+
+[tasks.verify-sql]
+description = "Check Lean proofs and compare the Spark SQL against the contract"
+run = "lake exe finance verify-sql"
+
+[tasks.build]
+description = "Build and verify a local Spark run before publishing it"
+run = ".venv/bin/python scripts/pipeline.py build"
+
+[tasks.verify-data]
+description = "Re-read and verify an existing run, defaulting to out/current"
+run = ".venv/bin/python scripts/pipeline.py verify-data"
+
+[tasks.report]
+description = "Query the verified run through the Spark semantic layer"
+run = ".venv/bin/python scripts/pipeline.py report"
+
+[tasks.verify-negative]
+description = "Check that the verifier rejects altered SQL and a balanced but incorrect ledger"
+run = "python scripts/verify_negative.py"

@@ -1,0 +1,11 @@
+name = "finance_demo"
+version = "0.1.0"
+defaultTargets = ["finance"]
+moreLeanArgs = ["-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "Finance"
+
+[[lean_exe]]
+name = "finance"
+root = "Main"
