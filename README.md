@@ -4,7 +4,7 @@
 
 ## Запуск
 
-На macOS и Linux понадобятся `mise` и системный C-компилятор для сборки проверяющей программы Lean. Версии Java, Python и Lean закреплены в [mise.toml](mise.toml), пакеты PySpark и Py4J — в [requirements.txt](requirements.txt).
+На macOS и Linux понадобятся `mise` и системный C-компилятор для сборки проверяющей программы Lean. `mise install` загружает фиксированные версии Java и Lean и доступную версию Python из ветки 3.14. Lean загружается из официального GitHub-релиза напрямую. Настройки находятся в [mise.toml](mise.toml), версии PySpark и Py4J — в [requirements.txt](requirements.txt).
 
 ```bash
 mise trust
