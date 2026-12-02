@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory, mkdtemp
 
-from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 from events import generate
@@ -15,6 +15,10 @@ from events import generate
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out"
 EVENT_SCHEMA = "event_id STRING, day DATE, product STRING, kind STRING, quantity BIGINT"
+DAILY_PNL_SCHEMA = (
+    "period DATE, product STRING, revenue_minor BIGINT, cogs_minor BIGINT, opex_minor BIGINT, "
+    "gross_margin_minor BIGINT, pnl_minor BIGINT, gross_margin_bps BIGINT"
+)
 TABLES = {
     "postings": ("l1/postings", "01_postings.sql"),
     "trial_balance": ("l2/trial_balance", "02_trial_balance.sql"),
@@ -84,10 +88,7 @@ def build_tables(spark: SparkSession, run: Path) -> None:
         materialize(spark, run, name)
 
 
-def export_snapshot(spark: SparkSession, run: Path, destination: Path) -> None:
-    # Re-read the stored Parquet. Re-query the metric view with both grouping sets.
-    frames = {name: spark.read.parquet(str(run / location)) for name, (location, _) in TABLES.items()}
-    frames.update({name: spark.sql(sql(run, query)) for name, query in SEMANTIC_QUERIES.items()})
+def write_snapshot(frames: dict[str, DataFrame], destination: Path) -> None:
     snapshot = {}
     for name, frame in frames.items():
         rows = frame.select(
@@ -95,6 +96,13 @@ def export_snapshot(spark: SparkSession, run: Path, destination: Path) -> None:
         ).collect()
         snapshot[name] = [json.loads(row) for row in sorted(item.json for item in rows)]
     destination.write_text(json.dumps(snapshot, ensure_ascii=False), encoding="utf-8")
+
+
+def export_snapshot(spark: SparkSession, run: Path, destination: Path) -> None:
+    # Re-read the stored Parquet. Re-query the metric view with both grouping sets.
+    frames = {name: spark.read.parquet(str(run / location)) for name, (location, _) in TABLES.items()}
+    frames.update({name: spark.sql(sql(run, query)) for name, query in SEMANTIC_QUERIES.items()})
+    write_snapshot(frames, destination)
 
 
 def publish(run: Path) -> None:
@@ -138,6 +146,27 @@ def verify_existing(run: Path) -> None:
         lean("verify-data", run / "events.jsonl", snapshot)
 
 
+def verify_query(query: Path, run: Path | None) -> None:
+    statement = query.read_text(encoding="utf-8").strip().removesuffix(";")
+    with TemporaryDirectory(prefix="finance-query-") as temp:
+        snapshot = Path(temp) / "query.json"
+        with spark_session() as spark:
+            if run is None:
+                fixture = ROOT / "examples/external_query/daily_pnl.jsonl"
+                daily = spark.read.schema(DAILY_PNL_SCHEMA).option("mode", "FAILFAST").json(str(fixture))
+            else:
+                daily = spark.read.parquet(str(run.resolve(strict=True) / TABLES["daily_pnl"][0]))
+            daily.createOrReplaceTempView("daily_pnl")
+            result = spark.sql(f"SELECT * FROM (\n{statement}\n) AS candidate")
+            if sorted(result.columns) != ["gross_margin_bps", "period"]:
+                raise SystemExit("Expected query columns: period and gross_margin_bps")
+            write_snapshot({"daily_pnl": daily, "result": result}, snapshot)
+        try:
+            lean("verify-query", snapshot)
+        except subprocess.CalledProcessError as error:
+            raise SystemExit(error.returncode) from None
+
+
 def report(run: Path) -> None:
     lean("verify-sql", run / "sql")
     with spark_session() as spark:
@@ -158,12 +187,17 @@ def main() -> None:
         commands.add_parser(command).add_argument(
             "run", nargs="?", type=Path, default=OUT / "current"
         )
+    query = commands.add_parser("verify-query", help="Check a candidate monthly company gross margin query")
+    query.add_argument("query", type=Path)
+    query.add_argument("--run", type=Path, help="Use the daily P&L from an existing run")
     args = parser.parse_args()
     subprocess.run(["lake", "build", "finance"], cwd=ROOT, check=True)
     if args.command == "build":
         build(args.events)
     elif args.command == "verify-data":
         verify_existing(args.run.resolve(strict=True))
+    elif args.command == "verify-query":
+        verify_query(args.query, args.run)
     else:
         report(args.run.resolve(strict=True))
 

@@ -14,6 +14,16 @@ structure Snapshot where
   monthly_company_metrics : List PnlRow
   deriving FromJson
 
+structure MonthlyMargin where
+  period : String
+  gross_margin_bps : Option Int
+  deriving FromJson, ToJson, DecidableEq
+
+structure QuerySnapshot where
+  daily_pnl : List PnlRow
+  result : List MonthlyMargin
+  deriving FromJson
+
 def loadEvents (path : Path) : IO (List Event) := do
   let lines ← IO.FS.lines path
   let mut events := []
@@ -66,6 +76,12 @@ def verifyData (events : List Event) (snapshot : Snapshot) : Except String Unit 
   let _ ← checkRows "semantic layer, by month and product" snapshot.monthly_product_metrics monthlyProducts
   let _ ← checkRows "semantic layer, by month" snapshot.monthly_company_metrics monthlyCompany
 
+def verifyQuery (snapshot : QuerySnapshot) : Except String Unit := do
+  let days := snapshot.daily_pnl.map (·.period)
+  let company := monthlyPnl false days [] snapshot.daily_pnl
+  let expected := company.map fun row => MonthlyMargin.mk row.period row.gross_margin_bps
+  let _ ← checkRows "external SQL, monthly company gross margin" snapshot.result expected
+
 def generateSql (dir : Path) : IO Unit := do
   IO.FS.createDirAll dir
   for (name, expected) in sqlFiles do
@@ -97,8 +113,13 @@ def run : List String → IO Unit
       {snapshot.trial_balance.length} balances, {snapshot.daily_pnl.length} daily P&L rows, \
       {snapshot.monthly_product_pnl.length} monthly product P&L rows, \
       {snapshot.monthly_company_pnl.length} monthly company P&L rows and both semantic queries"
+  | ["verify-query", snapshotFile] => do
+    let raw ← IO.FS.readFile snapshotFile
+    let snapshot : QuerySnapshot ← ioOfExcept (Json.parse raw >>= fromJson?)
+    ioOfExcept (verifyQuery snapshot)
+    IO.println s!"Lean verified {snapshot.result.length} monthly company gross margin rows"
   | _ => throw (IO.userError
-    "usage: finance generate-sql [dir] | verify-sql [dir] | verify-events <events.jsonl> | verify-data <events.jsonl> <snapshot.json>")
+    "usage: finance generate-sql [dir] | verify-sql [dir] | verify-events <events.jsonl> | verify-data <events.jsonl> <snapshot.json> | verify-query <snapshot.json>")
 
 def main (args : List String) : IO UInt32 := do
   try
