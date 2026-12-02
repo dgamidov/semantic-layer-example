@@ -65,6 +65,52 @@ GROUP BY month, product;
 | 2026-01 | 33,50 | 19,95 | 59,55% | 16,05 |
 | 2026-02 | 26,80 | 8,70 | 32,46% | −3,80 |
 
+## Чтение данных в PySpark REPL
+
+После `mise run setup` и `mise run build` запустите интерактивную оболочку из корня проекта. Она создаст локальную Spark-сессию и предоставит объект `spark`. [Документация Spark 4.2.1](https://spark.apache.org/docs/4.2.1/quick-start.html#interactive-analysis-with-the-spark-shell)
+
+```bash
+PYSPARK_PYTHON="$PWD/.venv/bin/python" mise exec -- .venv/bin/pyspark \
+  --master 'local[2]' \
+  --conf spark.sql.catalogImplementation=in-memory \
+  --conf spark.sql.session.timeZone=UTC \
+  --conf spark.sql.shuffle.partitions=2
+```
+
+В REPL откройте исходный JSONL и витрины Parquet. Замените `out/current` на путь в `out/runs/`, чтобы прочитать конкретный запуск.
+
+```python
+from pathlib import Path
+
+run = Path("out/current").resolve(strict=True)
+events = spark.read.schema(
+    "event_id STRING, day DATE, product STRING, kind STRING, quantity BIGINT"
+).json(str(run / "events.jsonl"))
+postings = spark.read.parquet(str(run / "l1/postings"))
+balances = spark.read.parquet(str(run / "l2/trial_balance"))
+daily = spark.read.parquet(str(run / "l3/daily_pnl"))
+monthly_by_product = spark.read.parquet(str(run / "l3/monthly_product_pnl"))
+monthly_company = spark.read.parquet(str(run / "l3/monthly_company_pnl"))
+
+events.orderBy("event_id").show(5, truncate=False)
+postings.orderBy("event_id", "entry_no").show(8, truncate=False)
+balances.where("account = '1200' AND product = 'api'").orderBy("day").show()
+monthly_company.orderBy("period").show()
+```
+
+Чтобы выполнить запрос к семантическому слою, зарегистрируйте дневную витрину и Metric View в этой же сессии. SQL берётся из каталога проверенного запуска.
+
+```python
+daily_location = (run / "l3/daily_pnl").as_uri()
+spark.sql(
+    "CREATE TABLE spark_catalog.default.daily_pnl USING PARQUET "
+    f"LOCATION '{daily_location}'"
+)
+spark.sql((run / "sql/04_finance_metrics.sql").read_text(encoding="utf-8"))
+query = (run / "sql/05_monthly_product_pnl.sql").read_text(encoding="utf-8")
+spark.sql(query).orderBy("period", "product").show()
+```
+
 ## Что проверяет Lean
 
 - [Модель](Finance/Model.lean) доказывает равенство сумм дебета и кредита по правилу, событию и всему журналу, сверку остатков с оборотами, аддитивность денежных сумм валовой маржи и P&L, а также политику `NULL` для относительной маржи. Арифметические выражения для остатков и P&L используются и при вычислении эталона, и при генерации SQL.
