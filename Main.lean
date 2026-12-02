@@ -42,9 +42,10 @@ def ioOfExcept (result : Except String α) : IO α :=
 def rowText [ToJson α] (row : α) : String := (toJson row).compress
 
 /-- Success carries a proof that the actual rows are exactly the expected multiset. -/
-def checkRows [ToJson α] [DecidableEq α] (stage : String) (actual expected : List α) :
+def checkRows [ToJson α] [DecidableEq α] (stage : String) (actual expected : List α)
+    (sortKey : α → String := rowText) :
     Except String (PLift (actual.Perm expected)) := do
-  let le (a b : α) : Bool := decide (rowText a ≤ rowText b)
+  let le (a b : α) : Bool := decide (sortKey a ≤ sortKey b)
   let observed := actual.mergeSort le
   let predicted := expected.mergeSort le
   if equal : observed = predicted then
@@ -80,7 +81,12 @@ def verifyQuery (snapshot : QuerySnapshot) : Except String Unit := do
   let days := snapshot.daily_pnl.map (·.period)
   let company := monthlyPnl false days [] snapshot.daily_pnl
   let expected := company.map fun row => MonthlyMargin.mk row.period row.gross_margin_bps
-  let _ ← checkRows "external SQL, monthly company gross margin" snapshot.result expected
+  let _ ← checkRows "[MONTHLY_MARGIN_GRAIN] Return one row for each month in daily_pnl"
+    (snapshot.result.map (·.period)) (expected.map (·.period))
+  let formula := marginRateSql fun field => s!"SUM({field.column})"
+  let rule := s!"[MONTHLY_MARGIN_RATE] Compute gross_margin_bps from monthly revenue and COGS totals. \
+    Expected expression: {formula}"
+  let _ ← checkRows rule snapshot.result expected (sortKey := (·.period))
 
 def generateSql (dir : Path) : IO Unit := do
   IO.FS.createDirAll dir

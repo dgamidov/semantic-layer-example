@@ -159,7 +159,10 @@ def verify_query(query: Path, run: Path | None) -> None:
             daily.createOrReplaceTempView("daily_pnl")
             result = spark.sql(f"SELECT * FROM (\n{statement}\n) AS candidate")
             if sorted(result.columns) != ["gross_margin_bps", "period"]:
-                raise SystemExit("Expected query columns: period and gross_margin_bps")
+                raise SystemExit(
+                    "[MONTHLY_MARGIN_COLUMNS] Return exactly the columns period and gross_margin_bps. "
+                    f"Observed columns: {', '.join(result.columns)}"
+                )
             write_snapshot({"daily_pnl": daily, "result": result}, snapshot)
         try:
             lean("verify-query", snapshot)
