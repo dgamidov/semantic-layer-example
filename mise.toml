@@ -37,6 +37,10 @@ run = ".venv/bin/python scripts/pipeline.py verify-data"
 description = "Check an external SQL query against the Lean monthly company gross margin contract"
 run = ".venv/bin/python scripts/pipeline.py verify-query"
 
+[tasks.verify-query-examples]
+description = "Run the passing and failing examples for all monthly gross margin rules"
+run = ".venv/bin/python scripts/verify_query_examples.py"
+
 [tasks.report]
 description = "Query the verified run through the Spark semantic layer"
 run = ".venv/bin/python scripts/pipeline.py report"

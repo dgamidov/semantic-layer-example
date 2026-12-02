@@ -1,2 +1,5 @@
 {"period":"2026-01-15","product":"api","revenue_minor":100,"cogs_minor":50,"opex_minor":0,"gross_margin_minor":50,"pnl_minor":50,"gross_margin_bps":5000}
 {"period":"2026-01-15","product":"storage","revenue_minor":900,"cogs_minor":810,"opex_minor":0,"gross_margin_minor":90,"pnl_minor":90,"gross_margin_bps":1000}
+{"period":"2026-02-15","product":"api","revenue_minor":0,"cogs_minor":25,"opex_minor":0,"gross_margin_minor":-25,"pnl_minor":-25,"gross_margin_bps":null}
+{"period":"2026-03-15","product":"storage","revenue_minor":-100,"cogs_minor":0,"opex_minor":0,"gross_margin_minor":-100,"pnl_minor":-100,"gross_margin_bps":null}
+{"period":"2026-04-15","product":"api","revenue_minor":3,"cogs_minor":4,"opex_minor":0,"gross_margin_minor":-1,"pnl_minor":-1,"gross_margin_bps":-3333}

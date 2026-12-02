@@ -21,7 +21,7 @@ structure MonthlyMargin where
 
 structure QuerySnapshot where
   daily_pnl : List PnlRow
-  result : List MonthlyMargin
+  result : List Json
   deriving FromJson
 
 def loadEvents (path : Path) : IO (List Event) := do
@@ -78,15 +78,19 @@ def verifyData (events : List Event) (snapshot : Snapshot) : Except String Unit 
   let _ ← checkRows "semantic layer, by month" snapshot.monthly_company_metrics monthlyCompany
 
 def verifyQuery (snapshot : QuerySnapshot) : Except String Unit := do
+  let actual ← snapshot.result.mapM fun row =>
+    (fromJson? row : Except String MonthlyMargin).mapError fun error =>
+      s!"[MONTHLY_MARGIN_COLUMNS] period must be a string and gross_margin_bps an integer or NULL. \
+        {error}\nobserved {row.compress}"
   let days := snapshot.daily_pnl.map (·.period)
   let company := monthlyPnl false days [] snapshot.daily_pnl
   let expected := company.map fun row => MonthlyMargin.mk row.period row.gross_margin_bps
   let _ ← checkRows "[MONTHLY_MARGIN_GRAIN] Return one row for each month in daily_pnl"
-    (snapshot.result.map (·.period)) (expected.map (·.period))
+    (actual.map (·.period)) (expected.map (·.period))
   let formula := marginRateSql fun field => s!"SUM({field.column})"
   let rule := s!"[MONTHLY_MARGIN_RATE] Compute gross_margin_bps from monthly revenue and COGS totals. \
     Expected expression: {formula}"
-  let _ ← checkRows rule snapshot.result expected (sortKey := (·.period))
+  let _ ← checkRows rule actual expected (sortKey := (·.period))
 
 def generateSql (dir : Path) : IO Unit := do
   IO.FS.createDirAll dir
